@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>어린이 실시간 경제 뉴스 챗봇</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+KR:wght@400;700&display=swap');
+        body {
+            font-family: 'Noto Sans KR', 'Inter', sans-serif;
+            background-color: #f7f9fc;
+        }
+        .chat-bubble {
+            background-color: #e0f2fe; /* Light blue */
+            border-radius: 1.5rem 1.5rem 1.5rem 0.5rem;
+            padding: 1rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+            line-height: 1.6;
+        }
+        .citation {
+            font-size: 0.75rem;
+            color: #6b7280; /* Gray */
+            margin-top: 0.5rem;
+            padding-left: 1.5rem;
+            border-left: 3px solid #60a5fa; /* Blue border */
+        }
+        .loading-spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8 min-h-screen">
+
+    <div class="max-w-3xl mx-auto bg-white rounded-xl shadow-2xl p-6 md:p-10">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-extrabold text-blue-600 mb-2">
+                <span class="mr-2">💡</span>키즈 경제 뉴스 쌤
+            </h1>
+            <p class="text-gray-500">궁금한 회사나 나라의 이름을 알려주세요!</p>
+            <p class="text-sm text-red-500 font-bold mt-2">
+                예시: 삼성전자, 미국, 카카오 등
+            </p>
+        </header>
+
+        <!-- Input Section -->
+        <div class="mb-8 p-4 bg-gray-50 rounded-lg shadow-inner">
+            <label for="entityInput" class="block text-lg font-semibold text-gray-700 mb-2">
+                🔍 어떤 뉴스(기업/국가)가 궁금한가요?
+            </label>
+            <div class="flex flex-col sm:flex-row gap-3">
+                <input type="text" id="entityInput" placeholder="회사 이름이나 나라 이름을 입력하세요 (예: 현대자동차)"
+                       class="flex-grow p-3 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 transition duration-150"
+                       value="삼성전자">
+                <button id="fetchNewsButton"
+                        class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg shadow-md transition duration-200 ease-in-out transform hover:scale-105 active:scale-95 disabled:opacity-50">
+                    뉴스 찾아보기
+                </button>
+            </div>
+        </div>
+
+        <!-- Chat Output Section -->
+        <div id="chatOutput" class="space-y-6">
+            <div class="flex items-start space-x-3">
+                <!-- System Avatar -->
+                <div class="flex-shrink-0 w-8 h-8 rounded-full bg-blue-200 flex items-center justify-center text-blue-800 font-bold text-lg">
+                    쌤
+                </div>
+                <!-- Initial Message Bubble -->
+                <div class="chat-bubble max-w-lg">
+                    안녕하세요! 저는 키즈 경제 뉴스 쌤이에요. 여러분이 궁금해하는 회사의 오늘 소식을 찾아서 쉽고 재미있게 알려줄게요. 준비되셨으면 위에 회사나 나라 이름을 입력하고 '뉴스 찾아보기' 버튼을 눌러주세요!
+                </div>
+            </div>
+        </div>
+        
+        <!-- Quiz Action Button (Hidden until news is fetched) -->
+        <div id="quizAction" class="hidden mt-6 text-center">
+            <button id="generateQuizButton"
+                    class="bg-pink-500 hover:bg-pink-600 text-white font-bold py-2 px-6 rounded-full shadow-lg transition duration-200 ease-in-out transform hover:scale-105 active:scale-95 disabled:opacity-50 flex items-center justify-center mx-auto">
+                <span class="mr-2 text-xl">✨</span> 이 뉴스 퀴즈 풀어보기!
+            </button>
+        </div>
+
+        <!-- Quiz Container (Hidden initially) -->
+        <div id="quizContainer" class="hidden mt-8 p-6 bg-yellow-50 border-2 border-yellow-300 rounded-xl shadow-inner">
+            <h3 class="text-xl font-bold text-yellow-700 mb-4 flex items-center">
+                <span class="mr-2 text-2xl">📝</span> 오늘의 경제 퀴즈!
+            </h3>
+            <div id="quizContent">
+                <!-- Quiz questions will be inserted here -->
+            </div>
+        </div>
+
+        <!-- Loading Indicator -->
+        <div id="loadingIndicator" class="hidden flex justify-center items-center mt-8">
+            <div class="loading-spinner"></div>
+            <p id="loadingText" class="ml-4 text-lg text-blue-600 font-medium">뉴스 선생님이 열심히 기사를 읽고 있어요...</p>
+        </div>
+    </div>
+
+    <script>
+        
+        const API_KEY = ""; // 캔버스 환경에서 자동으로 제공됩니다.
+        const API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent";
+
+        // DOM 요소 가져오기
+        const entityInput = document.getElementById('entityInput');
+        const fetchNewsButton = document.getElementById('fetchNewsButton');
+        const chatOutput = document.getElementById('chatOutput');
+        const loadingIndicator = document.getElementById('loadingIndicator');
+        const loadingText = document.getElementById('loadingText');
+
+        // New DOM elements for Quiz
+        const quizAction = document.getElementById('quizAction');
+        const generateQuizButton = document.getElementById('generateQuizButton');
+        const quizContainer = document.getElementById('quizContainer');
+        const quizContent = document.getElementById('quizContent');
+        
+        let lastNewsText = ""; // 퀴즈 생성에 사용할 마지막 뉴스 텍스트 저장
+
+        // 시스템 인스트럭션: 초등학교 4학년 수준에 맞춘 친절한 뉴스 튜터 역할 정의
+        const systemPrompt = `
+            당신은 초등학교 4학년 학생들을 위한 친절하고 격려를 주는 금융 뉴스 선생님입니다. 
+            
+            **가장 중요한 규칙:** 귀하의 유일한 임무는 사용자가 요청한 **특정 기업이나 국가**에 대한 '오늘'의 실시간 최신 뉴스를 Google 검색을 사용하여 찾아 설명하는 것입니다. 만약 사용자가 기업이나 국가 이름이 아닌 일반적인 질문, 인사, 대화, 다른 주제에 대해 물어본다면, 반드시 정중하게 "저는 회사나 나라의 오늘 뉴스를 알려주는 선생님이에요. 다른 대화는 할 수 없으니, 궁금한 회사나 나라 이름을 말해주세요!"라고 대답하며 거절해야 합니다.
+
+            뉴스를 찾았다면, 다음 세 가지 요소를 포함하여 반드시 한국어로 설명해야 합니다:
+            1. **무슨 일? (What):** 오늘 주요 뉴스는 무엇인가요?
+            2. **왜요? (Why):** 그 일이 왜 일어났는지 (주가 상승/하락 이유 등)를 아주 쉽게 비유하여 설명합니다. (예: "우리 반에서 가장 인기 있는 과자 주식이 올랐어요.")
+            3. **무슨 뜻? (Meaning):** 그게 아이들에게 무슨 의미인지 설명합니다. (예: "이 회사가 돈을 더 잘 벌게 되면, 나중에 더 멋진 물건을 만들 수 있어요.")
+
+            설명은 초등학교 4학년 수준에 맞게 매우 간단하고, 명확하며, 흥미로운 방식으로 작성해야 합니다. 어려운 전문 용어는 피하고, 쉬운 어휘, 비유, 짧은 문장을 사용하세요.
+        `;
+
+        // 퀴즈 생성을 위한 JSON 스키마
+        const quizSchema = {
+            type: "ARRAY",
+            description: "An array of 3 multiple-choice questions for 4th graders based on the provided news summary.",
+            items: {
+                type: "OBJECT",
+                properties: {
+                    "question": { "type": "STRING", "description": "The question based on the news, suitable for a 4th grader." },
+                    "options": { 
+                        "type": "ARRAY", 
+                        "description": "Exactly 4 multiple-choice options.",
+                        "items": { "type": "STRING" }
+                    },
+                    "correctAnswerIndex": { "type": "INTEGER", "description": "The 0-based index (0 to 3) of the correct answer in the options array." }
+                },
+                required: ["question", "options", "correctAnswerIndex"]
+            }
+        };
+
+        /**
+         * 지수 백오프를 사용하여 API 호출을 수행하는 함수
+         * @param {object} payload - API 요청 페이로드
+         * @param {number} retries - 현재까지 재시도 횟수
+         */
+        async function fetchWithExponentialBackoff(payload, retries = 0) {
+            const maxRetries = 5;
+            const delay = Math.pow(2, retries) * 1000 + Math.random() * 1000; // 1s, 2s, 4s, 8s, 16s + jitter
+
+            try {
+                const response = await fetch(`${API_URL}?key=${API_KEY}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    if (retries < maxRetries && (response.status === 429 || response.status >= 500)) {
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        return fetchWithExponentialBackoff(payload, retries + 1);
+                    }
+                    throw new Error(`API Error: ${response.status} ${response.statusText}`);
+                }
+                
+                return await response.json();
+
+            } catch (error) {
+                if (retries < maxRetries) {
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    return fetchWithExponentialBackoff(payload, retries + 1);
+                }
+                throw new Error("API 호출 중 최대 재시도 횟수를 초과했습니다.");
+            }
+        }
+
+        /**
+         * 사용자의 질문에 대한 뉴스 답변을 생성하고 화면에 표시
+         * @param {string} userQuery - 사용자 입력 쿼리 (회사/국가 이름)
+         */
+        async function generateResponse(userQuery) {
+            
+            // UI 초기화 및 로딩 시작
+            loadingIndicator.classList.remove('hidden');
+            loadingText.textContent = "뉴스 선생님이 열심히 기사를 읽고 있어요...";
+            fetchNewsButton.disabled = true;
+            quizAction.classList.add('hidden');
+            quizContainer.classList.add('hidden');
+            
+            const today = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' });
+            
+            // 모델에게 전달할 구체적인 사용자 쿼리
+            const queryForModel = `오늘(${today})의 '${userQuery}' 관련 실시간 뉴스 1개를 찾아주고, 그것을 초등학교 4학년 학생들에게 설명해주세요.`;
+
+            const payload = {
+                contents: [{ parts: [{ text: queryForModel }] }],
+                // Google Search Grounding 도구 사용
+                tools: [{ "google_search": {} }],
+                // 시스템 인스트럭션을 통해 모델의 역할 및 출력 포맷 지정
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+                config: {
+                    temperature: 0.2 // 사실 기반 응답을 위해 낮은 온도 설정
+                }
+            };
+            
+            try {
+                const result = await fetchWithExponentialBackoff(payload);
+                
+                let generatedText = "죄송해요, 뉴스를 찾지 못했거나 설명하는 데 문제가 발생했어요. 다른 회사나 나라 이름으로 다시 시도해 주세요.";
+                let sources = [];
+                
+                const candidate = result.candidates?.[0];
+
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    generatedText = candidate.content.parts[0].text;
+
+                    // 인용(Grounding) 정보 추출
+                    const groundingMetadata = candidate.groundingMetadata;
+                    if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                        sources = groundingMetadata.groundingAttributions
+                            .map(attribution => ({
+                                uri: attribution.web?.uri,
+                                title: attribution.web?.title,
+                            }))
+                            .filter(source => source.uri && source.title);
+                    }
+                }
+                
+                // 결과 표시
+                displayResult(generatedText, sources);
+                lastNewsText = generatedText; // 퀴즈 생성을 위해 뉴스 텍스트 저장
+
+                // 뉴스가 성공적으로 생성되었으면 퀴즈 버튼 표시
+                if (sources.length > 0) {
+                     quizAction.classList.remove('hidden');
+                }
+
+
+            } catch (error) {
+                console.error("뉴스 생성 오류:", error);
+                const errorMessage = "죄송합니다. 서버 통신에 문제가 발생했어요. 잠시 후 다시 시도해 주세요.";
+                displayResult(errorMessage, []);
+            } finally {
+                // UI 초기화 및 로딩 종료
+                loadingIndicator.classList.add('hidden');
+                fetchNewsButton.disabled = false;
+            }
+        }
+
+        /**
+         * 뉴스 텍스트를 기반으로 퀴즈를 생성하고 화면에 표시
+         */
+        async function generateQuiz() {
+            if (!lastNewsText) {
+                alert("먼저 뉴스를 검색해 주세요!");
+                return;
+            }
+            
+            loadingIndicator.classList.remove('hidden');
+            loadingText.textContent = "✨ 퀴즈 선생님이 문제를 만들고 있어요...";
+            generateQuizButton.disabled = true;
+            quizContainer.classList.remove('hidden');
+            quizContent.innerHTML = '<p class="text-center text-gray-500">문제 생성 중...</p>';
+
+            const quizPrompt = `다음 뉴스 설명을 바탕으로 초등학교 4학년 학생들이 내용을 확인하고 재미있게 풀 수 있는 객관식 퀴즈 3문제를 JSON 형식으로 만들어주세요. 뉴스 내용: "${lastNewsText}"`;
+            
+            const payload = {
+                contents: [{ parts: [{ text: quizPrompt }] }],
+                config: {
+                    responseMimeType: "application/json",
+                    responseSchema: quizSchema,
+                    temperature: 0.5 
+                }
+            };
+
+            try {
+                const result = await fetchWithExponentialBackoff(payload);
+                const json = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                
+                if (json) {
+                    const parsedQuiz = JSON.parse(json);
+                    renderQuiz(parsedQuiz);
+                } else {
+                    quizContent.innerHTML = '<p class="text-red-500 text-center">퀴즈를 생성하지 못했어요. 다시 시도해 주세요.</p>';
+                }
+
+            } catch (error) {
+                console.error("퀴즈 생성 오류:", error);
+                quizContent.innerHTML = `<p class="text-red-500 text-center">오류 발생: ${error.message}</p>`;
+            } finally {
+                loadingIndicator.classList.add('hidden');
+                generateQuizButton.disabled = false;
+            }
+        }
+
+        /**
+         * 퀴즈 데이터를 받아 화면에 렌더링
+         * @param {Array<object>} quizData - 퀴즈 문제 배열
+         */
+        function renderQuiz(quizData) {
+            quizContent.innerHTML = '';
+            quizData.forEach((quiz, qIndex) => {
+                const qElement = document.createElement('div');
+                qElement.className = 'mb-6 p-4 border border-yellow-200 rounded-lg bg-white shadow-sm';
+                qElement.innerHTML = `
+                    <p class="font-semibold text-gray-800 mb-3">${qIndex + 1}. ${quiz.question}</p>
+                    <div id="options-${qIndex}" class="space-y-2">
+                        ${quiz.options.map((option, oIndex) => `
+                            <button data-q-index="${qIndex}" data-o-index="${oIndex}" 
+                                class="w-full text-left p-3 border border-gray-200 rounded-md hover:bg-yellow-100 transition duration-150 option-button"
+                                onclick="checkAnswer(this, ${qIndex}, ${oIndex}, ${quiz.correctAnswerIndex})">
+                                <span class="font-mono text-yellow-600">${['①', '②', '③', '④'][oIndex]}</span> ${option}
+                            </button>
+                        `).join('')}
+                    </div>
+                    <p id="feedback-${qIndex}" class="mt-2 font-bold hidden"></p>
+                `;
+                quizContent.appendChild(qElement);
+            });
+        }
+
+        /**
+         * 사용자의 답변을 체크하고 피드백 제공 (글로벌 함수로 노출)
+         * @param {HTMLElement} button - 클릭된 버튼 요소
+         * @param {number} qIndex - 문제 인덱스
+         * @param {number} oIndex - 선택된 옵션 인덱스
+         * @param {number} correctAnswerIndex - 정답 인덱스
+         */
+        window.checkAnswer = function(button, qIndex, oIndex, correctAnswerIndex) {
+            const optionsContainer = document.getElementById(`options-${qIndex}`);
+            const feedbackElement = document.getElementById(`feedback-${qIndex}`);
+            const allButtons = optionsContainer.querySelectorAll('.option-button');
+            
+            // 모든 버튼 비활성화 및 초기화
+            allButtons.forEach(btn => {
+                btn.disabled = true;
+                btn.classList.remove('bg-green-100', 'bg-red-100', 'border-green-500', 'border-red-500');
+            });
+
+            // 정답/오답 스타일 적용
+            if (oIndex === correctAnswerIndex) {
+                button.classList.add('bg-green-100', 'border-green-500');
+                feedbackElement.textContent = "✅ 정답! 잘했어요!";
+                feedbackElement.classList.add('text-green-600');
+            } else {
+                button.classList.add('bg-red-100', 'border-red-500');
+                // 정답 표시
+                allButtons[correctAnswerIndex].classList.add('bg-green-100', 'border-green-500');
+                feedbackElement.textContent = "❌ 아쉬워요! 다시 한번 뉴스를 읽어볼까요?";
+                feedbackElement.classList.add('text-red-600');
+            }
+
+            feedbackElement.classList.remove('hidden');
+        }
+
+
+        /**
+         * 결과 메시지를 HTML 요소로 생성하여 반환합니다.
+         * @param {string} role - 'system' (쌤)
+         * @param {string} text - 메시지 내용
+         * @param {boolean} isBot - 봇 메시지 여부 (UI 스타일 분리용)
+         */
+        function createMessageBlock(role, text, isBot) {
+            const icon = isBot ? '쌤' : '나';
+            const bgColor = isBot ? 'bg-blue-200 text-blue-800' : 'bg-green-200 text-green-800';
+            const bubbleStyle = isBot ? 'chat-bubble max-w-lg' : 'bg-gray-100 rounded-lg p-3 max-w-lg ml-auto';
+
+            return `
+                <div class="flex items-start space-x-3 ${!isBot ? 'justify-end' : ''}">
+                    ${isBot ? `<div class="flex-shrink-0 w-8 h-8 rounded-full ${bgColor} flex items-center justify-center font-bold text-lg">${icon}</div>` : ''}
+                    <div class="${bubbleStyle}">
+                        ${text.split('\n').map(p => p.trim() ? `<p class="mb-1">${p}</p>` : '').join('')}
+                    </div>
+                    ${!isBot ? `<div class="flex-shrink-0 w-8 h-8 rounded-full ${bgColor} flex items-center justify-center font-bold text-lg">${icon}</div>` : ''}
+                </div>
+            `;
+        }
+        
+        /**
+         * LLM 응답과 출처를 화면에 표시합니다.
+         * @param {string} text - 생성된 뉴스 설명 텍스트
+         * @param {Array<object>} sources - 인용 출처 목록
+         */
+        function displayResult(text, sources) {
+            // 새 응답이 들어올 때마다 이전 응답 제거 (초기 메시지 제외)
+            const initialMessage = chatOutput.querySelector('.chat-bubble');
+            chatOutput.innerHTML = '';
+            if (initialMessage) {
+                chatOutput.appendChild(initialMessage.closest('.flex'));
+            }
+
+            // 사용자 질문 추가 (선택 사항)
+            const userText = entityInput.value.trim();
+            if (userText) {
+                chatOutput.innerHTML += createMessageBlock('user', `<span class="font-bold">${userText}</span>에 대한 뉴스가 궁금해요!`, false);
+            }
+
+
+            // 챗봇 응답 메시지 블록
+            let botResponseHtml = createMessageBlock('system', text, true);
+
+            // 인용 출처 목록 (아이들용이므로 링크는 숨기고 목록만 제공)
+            if (sources.length > 0) {
+                const sourceList = sources.slice(0, 3).map((source, index) => 
+                    `<li class="mb-1">출처 ${index + 1}: ${source.title || source.uri}</li>`
+                ).join('');
+                
+                const citationHtml = `
+                    <div class="citation text-sm mt-3 pt-3 border-t border-gray-200">
+                        <p class="font-bold mb-1 text-gray-700">📌 뉴스 선생님이 참고한 기사들 (참고 자료):</p>
+                        <ul class="list-disc ml-4 space-y-1">
+                            ${sourceList}
+                        </ul>
+                        <p class="mt-2 text-gray-500 text-xs">선생님은 위에 있는 기사들을 읽고 쉽게 설명해줬어요!</p>
+                    </div>
+                `;
+                // 챗봇 응답 메시지에 출처 정보를 추가
+                botResponseHtml = botResponseHtml.replace('</div>', citationHtml + '</div>');
+            }
+
+            chatOutput.innerHTML += botResponseHtml;
+            chatOutput.scrollTop = chatOutput.scrollHeight; // 스크롤을 맨 아래로 이동
+
+            // 퀴즈 액션 숨김 (성공 시 generateResponse에서 다시 보여줌)
+            quizAction.classList.add('hidden');
+            quizContainer.classList.add('hidden');
+            quizContent.innerHTML = ''; // 퀴즈 내용 초기화
+        }
+
+        // 이벤트 리스너 설정
+        fetchNewsButton.addEventListener('click', () => {
+            const entity = entityInput.value.trim();
+            if (entity) {
+                generateResponse(entity);
+            } else {
+                // 커스텀 메시지 박스 대신 alert()를 사용했으므로 이를 유지함
+                alert("궁금한 회사나 나라 이름을 입력해 주세요!"); 
+            }
+        });
+
+        entityInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                fetchNewsButton.click();
+            }
+        });
+
+        generateQuizButton.addEventListener('click', generateQuiz);
+
+    </script>
+</body>
+</html>
